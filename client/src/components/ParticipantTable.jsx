@@ -46,6 +46,7 @@ export default function ParticipantTable({ users = [], summary = {} }) {
   const filteredUsers = users.filter(user => {
     const matchesSearch = user.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
                          user.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                         String(user.email || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
                          user.location.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesStatus = filterStatus === 'ALL' || user.responseStatus === filterStatus;
     const matchesAsset = filterAsset === 'ALL' || user.connectedAsset.includes(filterAsset);
@@ -100,7 +101,7 @@ export default function ParticipantTable({ users = [], summary = {} }) {
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
-            placeholder="Search by ID, name or location..."
+            placeholder="Search by ID, name, email or location..."
             className="w-full rounded-md border border-slate-300 bg-white py-2 pl-10 pr-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
@@ -174,6 +175,9 @@ export default function ParticipantTable({ users = [], summary = {} }) {
                 Name
               </th>
               <th className="px-4 py-3 text-left font-medium text-slate-600">
+                Email
+              </th>
+              <th className="px-4 py-3 text-left font-medium text-slate-600">
                 Location
               </th>
               <th className="px-4 py-3 text-left font-medium text-slate-600">
@@ -211,7 +215,7 @@ export default function ParticipantTable({ users = [], summary = {} }) {
           <tbody className="divide-y divide-slate-100">
             {filteredUsers.length === 0 ? (
               <tr>
-                <td colSpan="13" className="px-8 py-12 text-center text-slate-500">
+                <td colSpan="14" className="px-8 py-12 text-center text-slate-500">
                   No users match the current filters
                 </td>
               </tr>
@@ -227,6 +231,9 @@ export default function ParticipantTable({ users = [], summary = {} }) {
                   </td>
                   <td className="px-4 py-3">
                     <div className="font-medium text-slate-900">{user.name}</div>
+                  </td>
+                  <td className="px-3 py-3 text-slate-600">
+                    <div className="truncate font-mono text-xs" title={user.email}>{user.email || '-'}</div>
                   </td>
                   <td className="px-3 py-3 text-slate-600">{user.location}</td>
                   <td className="px-3 py-3 text-slate-700">{user.connectedAsset}</td>

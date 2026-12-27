@@ -1,7 +1,11 @@
+require('dotenv').config();
+
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
+const nodemailer = require('nodemailer');
+const { getAllUsers, addUser, updateUsers } = require('./db');
 
 const app = express();
 app.use(cors());
@@ -41,7 +45,206 @@ let simulationControl = {
   isRunning: true
 };
 
-const LOCATIONS = ['Zone 1 - North Substation', 'Zone 2 - West Ridge', 'Zone 3 - Cyber City', 'Zone 4 - Industrial Park', 'Zone 5 - South Hub'];
+// Email Configuration
+const EMAIL_PLACEHOLDER_RE = /your-email|example\.com|your-app-password|smtp\.example\.com/i;
+
+function looksLikePlaceholder(value) {
+  return !value || EMAIL_PLACEHOLDER_RE.test(String(value));
+}
+
+const emailSettings = {
+  enabled: process.env.EMAIL_NOTIFICATIONS === 'true',
+  host: process.env.SMTP_HOST || 'smtp.gmail.com',
+  port: parseInt(process.env.SMTP_PORT || '587'),
+  secure: false,
+  auth: {
+    user: process.env.SMTP_USER,
+    pass: process.env.SMTP_PASS,
+  },
+  from: process.env.SMTP_FROM || 'GridFlex Demand Response <noreply@simulator.gridflex>',
+};
+
+// Create transporter (lazy initialization - only when sending)
+let transporter = null;
+let transporterInitialized = false;
+
+async function createTestTransporter() {
+  // Ethereal test service captures emails instead of delivering them;
+  // each captured email can be opened via nodemailer.getTestMessageUrl(info)
+  const testAccount = await nodemailer.createTestAccount();
+  return nodemailer.createTransport({
+    host: 'smtp.ethereal.email',
+    port: 587,
+    secure: false,
+    auth: { user: testAccount.user, pass: testAccount.pass },
+  });
+}
+
+async function getTransporter() {
+  if (transporterInitialized) return transporter;
+  transporterInitialized = true;
+
+  // If email notification feature is disabled in env, give up
+  if (!emailSettings.enabled) {
+    console.warn('[EMAIL NOT ENABLED] Set EMAIL_NOTIFICATIONS=true to send emails');
+    return null;
+  }
+
+  const hasRealCreds =
+    !looksLikePlaceholder(emailSettings.auth.user) &&
+    !looksLikePlaceholder(emailSettings.auth.pass) &&
+    !looksLikePlaceholder(emailSettings.host);
+
+  if (hasRealCreds) {
+    try {
+      transporter = nodemailer.createTransport(emailSettings);
+      console.log(`[EMAIL] SMTP transport configured: ${emailSettings.host}:${emailSettings.port}`);
+      return transporter;
+    } catch (error) {
+      console.error('[EMAIL] Failed to create email transporter:', error.message);
+      emailSettings.enabled = false;
+      return null;
+    }
+  }
+
+  // No real SMTP credentials configured: fall back to a Nodemailer Ethereal test
+  // account so emails are captured and previewable instead of silently dropped.
+  // Captured emails are never delivered to real inboxes; open each one via the
+  // preview URL logged after a successful send.
+  try {
+    transporter = await createTestTransporter();
+    console.log('[EMAIL] No SMTP credentials — using Ethereal test account (emails captured, not delivered)');
+    return transporter;
+  } catch (error) {
+    console.error('[EMAIL] Failed to create Ethereal test transporter:', error.message);
+    emailSettings.enabled = false;
+    return null;
+  }
+}
+
+async function sendEmailNotification(user, eventName = 'Demand Response') {
+  if (!emailSettings.enabled) {
+    console.log(`[EMAIL DISABLED - Would send to]: ${user.email} (${user.name})`);
+    console.log(`  Subject: GridFlex ${eventName} Event Participation Required`);
+    return;
+  }
+
+  try {
+    const transporter = await getTransporter();
+    if (!transporter) {
+      console.log(`[EMAIL TRANSPORTER FAILED] Would send to: ${user.email} (${user.name})`);
+      return;
+    }
+
+    const mailOptions = {
+      from: emailSettings.from,
+      to: user.email,
+      subject: `GridFlex ${eventName} Event - Participation Required`,
+      html: `
+        <!DOCTYPE html>
+        <html>
+          <head>
+            <style>
+              body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; color: #333; padding: 20px; }
+              .container { max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; overflow: hidden; }
+              .header { background: linear-gradient(135deg, #2563eb, #1d4ed8); color: white; padding: 24px; text-align: center; }
+              .header h1 { margin: 0; font-size: 24px; font-weight: 600; }
+              .header p { margin: 8px 0 0 0; opacity: 0.9; }
+              .content { padding: 24px; }
+              .alert { background: #fff3cd; border-left: 4px solid #ffc107; padding: 12px 16px; margin-bottom: 20px; border-radius: 4px; }
+              .alert h3 { margin: 0 0 8px 0; color: #856404; font-size: 16px; }
+              .info { background: #f8f9fa; border: 1px solid #dee2e6; padding: 16px; border-radius: 6px; margin-bottom: 20px; }
+              .info-item { display: flex; justify-content: space-between; margin-bottom: 8px; }
+              .info-label { font-weight: 600; color: #495057; }
+              .info-value { color: #212529; }
+              .button { display: inline-block; background: #10b981; color: white; text-decoration: none; padding: 12px 24px; border-radius: 6px; font-weight: 600; margin: 8px 4px; }
+              .button-reject { background: #ef4444; }
+              .footer { background: #f8f9fa; padding: 16px 24px; text-align: center; font-size: 12px; color: #6c757d; }
+              .power-badge { display: inline-block; background: #dbeafe; color: #1d4ed8; padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; }
+            </style>
+          </head>
+          <body>
+            <div class="container">
+              <div class="header">
+                <h1>⚡ GridFlex Demand Response</h1>
+                <p>Participate in grid optimization events and earn rewards</p>
+              </div>
+              <div class="content">
+                <div class="alert">
+                  <p><strong>An energy optimization event is now in progress in your area!</strong></p>
+                </div>
+
+                <p>Your participation helps reduce grid strain and supports reliable electricity delivery for everyone in your community.</p>
+
+                <div class="info">
+                  <div class="info-item">
+                    <span class="info-label">Participant Name:</span>
+                    <span class="info-value">${user.name}</span>
+                  </div>
+                  <div class="info-item">
+                    <span class="info-label">User ID:</span>
+                    <span class="info-value">${user.id}</span>
+                  </div>
+                  <div class="info-item">
+                    <span class="info-label">Location:</span>
+                    <span class="info-value">${user.location}</span>
+                  </div>
+                  <div class="info-item">
+                    <span class="info-label">Device:</span>
+                    <span class="info-value">
+                      <span class="power-badge">${user.connectedAsset}</span>
+                    </span>
+                  </div>
+                  <div class="info-item">
+                    <span class="info-label">Original Load:</span>
+                    <span class="info-value">${user.originalLoad.toFixed(1)} kW</span>
+                  </div>
+                  <div class="info-item">
+                    <span class="info-label">Requested Reduction:</span>
+                    <span class="info-value">${user.requestedReduction.toFixed(1)} kW</span>
+                  </div>
+                  <div class="info-item">
+                    <span class="info-label">Potential Reward:</span>
+                    <span class="info-value">Up to ₹${(user.estimatedReward).toFixed(2)}</span>
+                  </div>
+                </div>
+
+                <div style="margin-top: 24px;">
+                  <a href="/user/${user.id}" class="button">Accept Response</a>
+                  <a href="#" onclick="event.preventDefault()" class="button button-reject">Decline</a>
+                </div>
+                <p style="font-size: 12px; color: #6c757d; margin-top: 16px;">Acceptance is optional. Declining will not affect your bill.</p>
+              </div>
+              <div class="footer">
+                <p>Thank you for participating in GridFlex energy optimization!</p>
+                <p><a href="#" style="color: inherit;">Unsubscribe</a> | Email sent on ${new Date().toLocaleString()}</p>
+              </div>
+            </div>
+          </body>
+        </html>
+      `,
+    };
+
+    const info = await transporter.sendMail(mailOptions);
+    console.log(`[EMAIL SENT] To: ${user.email} (${user.name})`);
+    console.log(`  Message ID: ${info.messageId}`);
+    const previewUrl = nodemailer.getTestMessageUrl(info);
+    if (previewUrl) {
+      console.log(`  Preview (Ethereal, not delivered): ${previewUrl}`);
+    }
+  } catch (error) {
+    console.error(`[EMAIL FAILED] To: ${user.email} (${user.name})`, error.message);
+  }
+}
+
+const LOCATIONS = [
+  'Zone 1 - North Substation',
+  'Zone 2 - West Ridge',
+  'Zone 3 - Cyber City',
+  'Zone 4 - Industrial Park',
+  'Zone 5 - South Hub'
+];
+
 const ASSET_TYPES = [
   { type: 'residential', name: 'Residential Smart AC', icon: 'home', defaultCap: 3.5 },
   { type: 'ev', name: 'EV Charger (7.4 kW)', icon: 'zap', defaultCap: 7.4 },
@@ -50,6 +253,7 @@ const ASSET_TYPES = [
   { type: 'v2g', name: 'V2G Fleet Charger', icon: 'truck', defaultCap: 10.0 },
   { type: 'solar', name: 'Rooftop Solar Inverter', icon: 'sun', defaultCap: 4.0 }
 ];
+
 const DEMAND_RESPONSE_ASSETS = [
   ASSET_TYPES[0],
   ASSET_TYPES[1],
@@ -61,7 +265,7 @@ const DEMAND_RESPONSE_ASSETS = [
 const NAMES = [
   'Aarav Sharma', 'Priya Patel', 'Rahul Verma', 'Ananya Iyer', 'Vikram Singh',
   'Meera Nair', 'Rohan Gupta', 'Kavya Joshi', 'Siddharth Rao', 'Neha Kapoor',
-  'Aditya Deshmukh', 'Pooja Bhat', 'Sanjay Kumar', 'Ritu Reddy', 'Deepak Mehta',
+  'Aditya Deshmukh', 'Pooja Bansal', 'Sanjay Kumar', 'Ritu Reddy', 'Deepak Mehta',
   'Sneha Kulkarni', 'Amitabh Roy', 'Divya Menon', 'Kiran Das', 'Tanya Saxena',
   'Rajesh Pillai', 'Shweta Choudhury', 'Nitin Malhotra', 'Swati Agarwal', 'Varun Ghosh',
   'Bhavna Sen', 'Gaurav Prasad', 'Archana Tripathi', 'Manish Bansal', 'Preeti Nair',
@@ -71,39 +275,7 @@ const NAMES = [
   'Richa Chatterjee', 'Vivek Oberoi', 'Nisha Pillai', 'Manoj Jain', 'Deepali Kaushik'
 ];
 
-function generateUsers(count = 10) {
-  const users = [];
-  for (let i = 1; i <= count; i++) {
-    const assetObj = i <= 5
-      ? ASSET_TYPES[i % ASSET_TYPES.length]
-      : DEMAND_RESPONSE_ASSETS[(i - 6) % DEMAND_RESPONSE_ASSETS.length];
-    const name = NAMES[(i - 1) % NAMES.length] + (i > NAMES.length ? ` ${Math.floor(i / NAMES.length) + 1}` : '');
-    const baseline = parseFloat((2.0 + (i % 7) * 1.8 + Math.random() * 0.5).toFixed(1));
-    const reqRed = parseFloat(Math.min(baseline * 0.6, 1.5 + (i % 4) * 1.0).toFixed(1));
-
-    users.push({
-      id: `USR-${1000 + i}`,
-      name: name,
-      location: LOCATIONS[i % LOCATIONS.length],
-      connectedAsset: assetObj.name,
-      assetType: assetObj.type,
-      canExportToGrid: i === 2 || i === 4,
-      requestedReduction: reqRed, // kW
-      responseStatus: 'NOT_NOTIFIED', // NOT_NOTIFIED, NOTIFIED, PENDING, ACCEPTED, REJECTED, ACTIVE, COMPLETED
-      acceptedAt: null,
-      originalLoad: baseline, // kW
-      currentLoad: baseline, // kW
-      actualReduction: 0.0, // kW
-      exportPower: 0.0, // kW
-      energyShifted: 0.0, // kWh
-      estimatedReward: 0.0, // ₹
-      ramping: false,
-    });
-  }
-  return users;
-}
-
-let users = generateUsers(10);
+let users = [];
 let graphHistory = [];
 
 function initGraphHistory() {
@@ -125,6 +297,61 @@ function initGraphHistory() {
 }
 
 initGraphHistory();
+
+function generateUsers(count = 5) {
+  const users = [];
+  for (let i = 1; i <= count; i++) {
+    const assetObj = i <= 5
+      ? ASSET_TYPES[i % ASSET_TYPES.length]
+      : DEMAND_RESPONSE_ASSETS[(i - 6) % DEMAND_RESPONSE_ASSETS.length];
+    const name = NAMES[(i - 1) % NAMES.length] + (i > NAMES.length ? ` ${Math.floor(i / NAMES.length) + 1}` : '');
+    const baseline = parseFloat((2.0 + (i % 7) * 1.8 + Math.random() * 0.5).toFixed(1));
+    const reqRed = parseFloat(Math.min(baseline * 0.6, 1.5 + (i % 4) * 1.0).toFixed(1));
+    // Generate a unique email based on name
+    const emailBase = name.toLowerCase().replace(/\s+/g, '.');
+    const email = `guest.${emailBase}@gridflex.simulator`;
+
+    users.push({
+      id: `USR-${1000 + i}`,
+      name: name,
+      email: email,
+      location: LOCATIONS[i % LOCATIONS.length],
+      connectedAsset: assetObj.name,
+      assetType: assetObj.type,
+      canExportToGrid: i === 2 || i === 4,
+      requestedReduction: reqRed, // kW
+      responseStatus: 'NOT_NOTIFIED', // NOT_NOTIFIED, NOTIFIED, PENDING, ACCEPTED, REJECTED, ACTIVE, COMPLETED
+      acceptedAt: null,
+      originalLoad: baseline, // kW
+      currentLoad: baseline, // kW
+      actualReduction: 0.0, // kW
+      exportPower: 0.0, // kW
+      energyShifted: 0.0, // kWh
+      estimatedReward: 0.0, // ₹
+      ramping: false,
+      isBot: true, // Simulated bot user: responds automatically per participation rate
+    });
+  }
+  return users;
+}
+
+// Initialize users from JSON persistence on startup
+function loadUsers() {
+  const persisted = getAllUsers();
+  if (persisted.length === 0) {
+    // First run: generate seed users and persist them
+    users = generateUsers(5);
+    users.forEach(u => addUser(u));
+    console.log(`[DB INIT] Generated and persisted ${users.length} bot users`);
+  } else {
+    // Rehydrate all persisted users (including bots + real registered users)
+    users = persisted;
+    console.log(`[DB INIT] Loaded ${users.length} users from database`);
+  }
+}
+
+// Called once on startup
+loadUsers();
 
 function calculateSummary() {
   const totalEligible = users.length;
@@ -269,35 +496,106 @@ io.on('connection', (socket) => {
   });
 
   // Admin Launch DR Event
-  socket.on('admin:launch-dr', () => {
+  socket.on('admin:launch-dr', async () => {
     eventState.status = 'ACTIVE';
     eventState.elapsedTime = 0;
     eventState.startTime = new Date().toISOString();
 
-    // Notify all eligible users
-    users.forEach(u => {
-      u.responseStatus = 'NOTIFIED';
-    });
+    // Notify all eligible users and send emails
+    for (const user of users) {
+      user.responseStatus = 'NOTIFIED';
+      // Send email asynchronously. Skip simulated bot accounts: they have
+      // fake @gridflex.simulator addresses and respond automatically, so
+      // attempting to email them is either noise (Ethereal) or a delivery
+      // error (real SMTP).
+      if (!user.isBot) sendEmailNotification(user);
+    }
 
-    // Auto-simulate user responses based on configured scenario participation rate
-    const acceptCount = Math.round((users.length * scenario.participationRate) / 100);
-    const shuffledIndices = users.map((_, i) => i).sort(() => Math.random() - 0.5);
+    console.log(`\n=== DEMAND RESPONSE EVENT LAUNCHED ===`);
+    console.log(`Started: ${new Date().toLocaleString()}`);
+    console.log(`Total Participants: ${users.length}`);
+    console.log(`Target Reduction: ${scenario.targetReduction} kW`);
+    console.log(`Reward Rate: ₹${scenario.rewardRate}/kWh`);
+    console.log(`========================================\n`);
 
-    // Stagger response times over next 15 seconds
+    // Auto-simulate BOT user responses based on configured scenario participation rate.
+    // Real (registered) users respond manually from their own dashboard via user:respond.
+    const botIndices = users
+      .map((u, i) => ({ u, i }))
+      .filter(({ u }) => u.isBot);
+    const acceptCount = Math.round((botIndices.length * scenario.participationRate) / 100);
+    const shuffledIndices = botIndices.map(({ i }) => i).sort(() => Math.random() - 0.5);
+
+    // Stagger response times over next 15 seconds, persisting each bot action immediately
     shuffledIndices.forEach((usrIdx, order) => {
+      const delay = 500 + order * 150;
       setTimeout(() => {
         if (eventState.status !== 'ACTIVE') return;
+        const botUser = users[usrIdx];
         if (order < acceptCount) {
-          users[usrIdx].responseStatus = 'ACCEPTED';
-          users[usrIdx].acceptedAt = new Date().toLocaleTimeString();
+          botUser.responseStatus = 'ACCEPTED';
+          botUser.acceptedAt = new Date().toLocaleTimeString();
+          // Persist to JSON file
+          addUser(botUser);
         } else {
-          users[usrIdx].responseStatus = 'REJECTED';
+          botUser.responseStatus = 'REJECTED';
+          // Persist to JSON file
+          addUser(botUser);
         }
-        io.emit('participant-updated', { user: users[usrIdx], summary: calculateSummary() });
-      }, 500 + order * 150);
+        io.emit('participant-updated', { user: botUser, summary: calculateSummary() });
+      }, delay);
     });
 
     io.emit('event-state-changed', { eventState, users, summary: calculateSummary() });
+  });
+
+  // User Registration - adds a real (non-bot) participant with their email
+  socket.on('user:register', (userData, callback) => {
+    const name = String(userData?.name || '').trim();
+    const email = String(userData?.email || '').trim().toLowerCase();
+
+    if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      const err = { error: 'Valid name and email are required' };
+      if (typeof callback === 'function') callback(err);
+      return;
+    }
+    if (users.some(u => u.email === email)) {
+      const err = { error: 'An account with this email already exists' };
+      if (typeof callback === 'function') callback(err);
+      return;
+    }
+
+    const maxId = users.reduce((max, u) => {
+      const n = parseInt(String(u.id).replace('USR-', ''), 10);
+      return Number.isFinite(n) ? Math.max(max, n) : max;
+    }, 1000);
+    const baseline = parseFloat((2.5 + Math.random() * 3).toFixed(1));
+    const newUser = {
+      id: `USR-${maxId + 1}`,
+      name,
+      email,
+      location: LOCATIONS[users.length % LOCATIONS.length],
+      connectedAsset: ASSET_TYPES[users.length % ASSET_TYPES.length].name,
+      assetType: ASSET_TYPES[users.length % ASSET_TYPES.length].type,
+      canExportToGrid: false,
+      requestedReduction: parseFloat((baseline * 0.4).toFixed(1)),
+      responseStatus: 'NOT_NOTIFIED',
+      acceptedAt: null,
+      originalLoad: baseline,
+      currentLoad: baseline,
+      actualReduction: 0.0,
+      exportPower: 0.0,
+      energyShifted: 0.0,
+      estimatedReward: 0.0,
+      ramping: false,
+      isBot: false, // Real user: responds manually from the user dashboard
+    };
+    users.push(newUser);
+    addUser(newUser);
+    if (typeof callback === 'function') callback({ user: newUser });
+    io.emit('participant-added', { user: newUser, summary: calculateSummary() });
+    io.emit('participant-updated', { user: newUser, summary: calculateSummary() });
+    console.log(`[USER REGISTERED] ${newUser.name} <${newUser.email}> as ${newUser.id}`);
   });
 
   // User Interactive Respond
@@ -307,6 +605,8 @@ io.on('connection', (socket) => {
       if (action === 'ACCEPT') {
         user.responseStatus = 'ACCEPTED';
         user.acceptedAt = new Date().toLocaleTimeString();
+        // Send confirmation email
+        // Confirmation email disabled to avoid duplicate notifications
       } else if (action === 'REJECT') {
         user.responseStatus = 'REJECTED';
       }
@@ -326,7 +626,9 @@ io.on('connection', (socket) => {
 
   socket.on('admin:generate-scenario', () => {
     eventState = { status: 'IDLE', elapsedTime: 0, startTime: null };
-    users = generateUsers(10);
+    // Regenerate the 5 simulated bot users; keep real registered users in the system
+    const realUsers = users.filter(u => !u.isBot);
+    users = [...generateUsers(5), ...realUsers];
     initGraphHistory();
     io.emit('init-state', {
       scenario,
@@ -359,5 +661,22 @@ io.on('connection', (socket) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`GridFlex Backend running at http://localhost:${PORT}`);
+  console.log(`\n${'='.repeat(56)}`);
+  console.log(`⚡ GridFlex Backend running at http://localhost:${PORT}`);
+  console.log(`📊 WebSocket: ws://localhost:${PORT}`);
+  console.log(`${'='.repeat(56)}`);
+  if (users.length === 0) {
+    console.log(`⚠️  WARNING: No users loaded. Server will generate 5 demo bot users.`);
+  } else {
+    console.log(`👥 Registered Users: ${users.length}`);
+  }
+  if (emailSettings.enabled) {
+    console.log(`📧 Email Notifications: ENABLED`);
+    console.log(`   • SMTP: ${emailSettings.host}:${emailSettings.port}`);
+    console.log(`   • From: ${emailSettings.from}`);
+  } else {
+    console.log(`📧 Email Notifications: DISABLED (Set EMAIL_NOTIFICATIONS=true and provide real SMTP credentials)`);
+  }
+  console.log(`💾 User persistence: JSON file (${process.env.DB_PATH || './users.json'})`);
+  console.log(`${'='.repeat(56)}\n`);
 });

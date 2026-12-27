@@ -61,11 +61,21 @@ function GridNode({ data = {} }) {
           <Icon className={`h-4 w-4 ${theme.iconColor}`} />
         </div>
         <div className="min-w-0">
-          <div className="truncate text-sm font-medium text-slate-900">{data.label}</div>
+          <div className="flex items-center gap-1.5">
+            <span className="truncate text-sm font-medium text-slate-900">{data.label}</span>
+            {data.kind === 'participant' && (
+              <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                data.isBot ? 'bg-violet-50 text-violet-700' : 'bg-sky-50 text-sky-700'
+              }`}>
+                {data.isBot ? 'Bot' : 'Real'}
+              </span>
+            )}
+          </div>
           {data.kind === 'participant' ? (
             <>
-              <div className="mt-0.5 truncate text-xs text-slate-500">{data.connectedAsset}</div>
-              <div className="mt-1 text-xs text-slate-600">
+              <div className="mt-0.5 truncate text-xs text-blue-600 font-medium">{data.connectedAsset}</div>
+              <div className="mt-0.5 truncate text-[11px] text-slate-400">{data.email}</div>
+              <div className="mt-1 truncate text-xs text-slate-600">
                 {data.isExporting
                   ? `Sending ${Number(data.exportPower).toFixed(2)} kW to grid`
                   : data.isDemandResponseActive
@@ -144,8 +154,10 @@ export default function GridDiagram({ users = [], scenario = {}, isSimulationRun
         data: {
           kind: 'participant',
           label: user.name,
+          email: user.email,
           connectedAsset: user.connectedAsset,
           assetType: user.assetType,
+          isBot: Boolean(user.isBot),
           statusLabel: String(user.responseStatus || 'unknown').replaceAll('_', ' ').toLowerCase(),
           currentLoad: user.currentLoad,
           actualReduction: user.actualReduction,

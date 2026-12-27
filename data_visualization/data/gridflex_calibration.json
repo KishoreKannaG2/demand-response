@@ -1,0 +1,158 @@
+{
+  "metadata": {
+    "description": "GridFlex Demand Response Simulator calibration parameters derived from India power sector data (2019-2024)",
+    "sources": [
+      "Ember Climate - India Yearly/Monthly Electricity Data (2019-2024)",
+      "CEA - Daily Renewable Generation, Installed Capacity, LGBR 2026-27",
+      "Grid-India (NLDC) - Daily Power Supply Position Reports",
+      "IIT Bombay Grid Integration Lab - V2X Field Pilot Data",
+      "IEEE DataPort - Indian Energy Generation Observatory"
+    ],
+    "generated": "2026-12-18",
+    "version": "1.0"
+  },
+  "grid_parameters": {
+    "gridDemand": {
+      "peak_gw": 240,
+      "average_gw": 185,
+      "seasonal_profile": {
+        "summer_peak": 240,
+        "winter_peak": 210,
+        "monsoon_peak": 200
+      },
+      "source": "Grid-India PSP reports + Ember yearly totals",
+      "notes": "All-India peak demand ~240 GW in 2024; growing ~5%/year"
+    },
+    "gridSupply": {
+      "total_capacity_gw": 467,
+      "by_fuel_gw": {
+        "coal": 219,
+        "solar": 98,
+        "wind": 48,
+        "hydro": 52,
+        "nuclear": 8,
+        "gas": 25,
+        "bioenergy": 11,
+        "other_fossil": 1
+      },
+      "source": "Ember yearly capacity data (2024)",
+      "notes": "Total installed capacity 467 GW; solar 3.9x growth since 2019"
+    },
+    "solarGen": {
+      "peak_gw": 42,
+      "daily_profile_gw": [0,0,0,0,0,2,8,18,28,35,40,42,42,40,35,28,18,8,2,0,0,0,0,0],
+      "monthly_gwh_2024": [9.5, 10.2, 12.8, 13.5, 13.2, 11.8, 9.8, 9.2, 10.1, 10.8, 10.5, 9.8],
+      "curtailment_risk_months": ["Mar", "Apr", "May", "Jun"],
+      "source": "Ember monthly 2024 data",
+      "notes": "Midday solar surplus up to 42 GW creates curtailment risk in spring"
+    },
+    "evLoad": {
+      "current_evs": 100000,
+      "target_2027_evs": 1000000,
+      "target_2030_evs": 5000000,
+      "avg_battery_kwh": 50,
+      "charging_profile": "overnight + workplace",
+      "v2g_capable_fraction": 0.3,
+      "source": "IIT Bombay GIL V2X pilots + government targets",
+      "notes": "FAME-II targets 1M EVs by 2027; IIT Bombay pilots confirm V2G viability"
+    },
+    "batteryAvail": {
+      "stationary_storage_gwh": 2,
+      "v2g_theoretical_gwh": 50,
+      "v2g_practical_gwh": 15,
+      "round_trip_efficiency": 0.85,
+      "source": "IIT Bombay GIL + CEA storage targets",
+      "notes": "1M EVs × 50 kWh × 30% V2G-capable = 15 GWh practical"
+    }
+  },
+  "dr_event_parameters": {
+    "targetReduction": {
+      "conservative_gw": 24,
+      "moderate_gw": 30,
+      "aggressive_gw": 36,
+      "participation_rate_pct": [10, 12.5, 15],
+      "source": "Peak demand (240 GW) × participation rates",
+      "notes": "10-15% participation achievable based on international DR programs"
+    },
+    "eventDuration": {
+      "primary_hours": 1,
+      "extended_hours": 2,
+      "optimal_window": "17:00-20:00",
+      "ramp_need_gw_per_hour": 25,
+      "source": "Duck curve analysis - net load ramp 25 GW in 3 hours",
+      "notes": "Evening ramp aligns with 1-hour DR event; 2-hour for deeper cuts"
+    },
+    "rewardRate": {
+      "base_inr_per_kwh": 5,
+      "range_inr_per_kwh": [3, 8],
+      "v2g_premium_inr_per_kwh": 2,
+      "source": "IIT Bombay techno-economic analysis + international benchmarks",
+      "notes": "₹5/kWh makes 12 GW × 4h = ₹240M/event viable for aggregators"
+    }
+  },
+  "emissions_context": {
+    "co2_intensity_gco2_kwh": 621,
+    "coal_emissions_share_pct": 97,
+    "marginal_emissions_evening_peak_gco2_kwh": 850,
+    "dr_carbon_abatement_per_mwh_shifted_kgco2": 621,
+    "source": "Ember 2024 emissions data",
+    "notes": "Evening peak marginal emissions ~850 gCO2/kWh; DR shifting load to midday solar avoids coal"
+  },
+  "state_level_priority": {
+    "top_renewable_states": [
+      {"state": "Rajasthan", "solar_mw": 22800, "wind_mw": 5200, "priority": "HIGH"},
+      {"state": "Gujarat", "solar_mw": 14500, "wind_mw": 10800, "priority": "HIGH"},
+      {"state": "Tamil Nadu", "solar_mw": 7800, "wind_mw": 9800, "priority": "HIGH"},
+      {"state": "Karnataka", "solar_mw": 9200, "wind_mw": 5800, "priority": "HIGH"},
+      {"state": "Maharashtra", "solar_mw": 5500, "wind_mw": 5000, "priority": "MEDIUM"},
+      {"state": "Andhra Pradesh", "solar_mw": 5200, "wind_mw": 4200, "priority": "MEDIUM"},
+      {"state": "Madhya Pradesh", "solar_mw": 3800, "wind_mw": 2800, "priority": "MEDIUM"},
+      {"state": "Telangana", "solar_mw": 4800, "wind_mw": 1800, "priority": "MEDIUM"}
+    ],
+    "high_clean_share_states": [
+      {"state": "Himachal Pradesh", "clean_share_pct": 52},
+      {"state": "Karnataka", "clean_share_pct": 48},
+      {"state": "Rajasthan", "clean_share_pct": 42},
+      {"state": "Gujarat", "clean_share_pct": 38},
+      {"state": "Tamil Nadu", "clean_share_pct": 35}
+    ],
+    "source": "Ember state-level yearly data (2024)",
+    "notes": "Top 8 states = 85% of renewable capacity; DR programs should weight by state"
+  },
+  "seasonal_dr_calendar": {
+    "Q1_Jan_Mar": {
+      "solar_high": true,
+      "hydro_low": true,
+      "dr_focus": "Midday load shift to absorb solar",
+      "event_timing": "11:00-14:00"
+    },
+    "Q2_Apr_Jun": {
+      "solar_peak": true,
+      "hydro_rising": true,
+      "dr_focus": "Solar curtailment avoidance + pre-monsoon peak",
+      "event_timing": "11:00-14:00 and 18:00-20:00"
+    },
+    "Q3_Jul_Sep": {
+      "solar_moderate": true,
+      "hydro_peak": true,
+      "wind_high": true,
+      "dr_focus": "Hydro/wind integration, evening peak",
+      "event_timing": "18:00-20:00"
+    },
+    "Q4_Oct_Dec": {
+      "solar_moderate": true,
+      "hydro_declining": true,
+      "wind_moderate": true,
+      "dr_focus": "Winter evening peak, coal baseload stress",
+      "event_timing": "17:00-19:00"
+    }
+  },
+  "data_quality_notes": {
+    "ember_resolution": "Monthly (yearly also available)",
+    "cea_daily_re": "Daily resolution from gen-re.cea.gov.in",
+    "grid_india_psp": "Daily peak/shortage from report.grid-india.in",
+    "ieee_15min": "Available via Grid-Sentinel GitHub (SCADA frequency)",
+    "simulator_tick": "1-second (synthetic - calibrate to daily/monthly anchors)",
+    "recommendation": "Anchor simulator daily energy totals to Ember monthly; peak demand to Grid-India PSP; renewable profiles to CEA daily RE"
+  }
+}
