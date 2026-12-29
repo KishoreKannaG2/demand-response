@@ -14,6 +14,8 @@ import {
 import { io } from 'socket.io-client';
 import Registration from './Registration';
 
+const SERVER_URL = 'http://127.0.0.1:3001';
+
 // Parse user ID from URL path (e.g., /user/USR-123)
 const urlParams = new URLSearchParams(window.location.search);
 const urlUserId = urlParams.get('userId') || undefined;
@@ -207,15 +209,15 @@ export default function UserPortal() {
 
   const allUsers = initState?.users || [];
 
-  // Auto-select user from URL parameter if provided (e.g., from email link)
-  useEffect(() => {
-    if (urlUserId && !activeUserId) {
-      const foundUser = allUsers.find(u => u.id === urlUserId);
-      if (foundUser) {
-        setActiveUserId(foundUser.id);
-      }
+  // Auto-select user from URL parameter if provided (e.g., from email link).
+  // Runs during render (not in an effect) because it must come after the
+  // conditional early returns above — a hook here would break rules-of-hooks.
+  if (urlUserId && !activeUserId) {
+    const foundUser = allUsers.find(u => u.id === urlUserId);
+    if (foundUser) {
+      setActiveUserId(foundUser.id);
     }
-  }, [urlUserId, allUsers]);
+  }
 
   // Account selection / registration screen
   if (!activeUserId) {
