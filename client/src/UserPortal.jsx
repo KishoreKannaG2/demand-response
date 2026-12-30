@@ -9,16 +9,11 @@ import {
   RefreshCw,
   ShieldCheck,
   UserPlus,
-  Users as UsersIcon,
 } from 'lucide-react';
 import { io } from 'socket.io-client';
 import Registration from './Registration';
 
 const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://127.0.0.1:3001';
-
-// Parse user ID from URL path (e.g., /user/USR-123)
-const urlParams = new URLSearchParams(window.location.search);
-const urlUserId = urlParams.get('userId') || undefined;
 
 const STATUS_CONFIG = {
   NOT_NOTIFIED: { label: 'Not Notified', color: 'bg-slate-100 text-slate-600', icon: null },
@@ -32,7 +27,17 @@ const STATUS_CONFIG = {
   TIMED_OUT: { label: 'Timed Out', color: 'bg-orange-100 text-orange-700', icon: AlertCircle },
 };
 
-function AccountPicker({ users, onSelect, onRegisterClick, connected }) {
+function AuthScreen({ onSignIn, onRegisterClick, connected, error }) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const submitSignIn = (event) => {
+    event.preventDefault();
+    setSubmitting(true);
+    onSignIn({ email, password }, () => setSubmitting(false));
+  };
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
       <div className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-8 shadow-sm">
@@ -53,40 +58,21 @@ function AccountPicker({ users, onSelect, onRegisterClick, connected }) {
           </div>
         )}
 
-        <h3 className="mt-6 flex items-center gap-2 text-sm font-medium text-slate-700">
-          <UsersIcon className="h-4 w-4 text-slate-400" />
-          Registered accounts
-        </h3>
-        <div className="mt-3 max-h-72 space-y-2 overflow-y-auto pr-1">
-          {users.filter(u => !u.isBot).length === 0 ? (
-            <p className="rounded-md border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-500">
-              No registered users yet. Create an account below.
-            </p>
-          ) : (
-            users
-              .filter(u => !u.isBot)
-              .map(user => (
-                <button
-                  key={user.id}
-                  onClick={() => onSelect(user.id)}
-                  className="flex w-full items-center justify-between gap-3 rounded-md border border-slate-200 px-4 py-3 text-left transition hover:border-emerald-300 hover:bg-emerald-50"
-                >
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-medium text-slate-900">{user.name}</div>
-                    <div className="truncate text-xs text-slate-500">{user.email}</div>
-                  </div>
-                  <LogIn className="h-4 w-4 shrink-0 text-slate-400" />
-                </button>
-              ))
-          )}
-        </div>
-
-        <button
-          onClick={onRegisterClick}
-          className="mt-6 flex w-full items-center justify-center gap-2 rounded-md bg-blue-700 px-4 py-3 text-sm font-medium text-white transition hover:bg-blue-800"
-        >
-          <UserPlus className="h-4 w-4" />
-          Sign up with email
+        <form onSubmit={submitSignIn} className="mt-6 space-y-4">
+          <label className="block text-sm font-medium text-slate-700">Email
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2" />
+          </label>
+          <label className="block text-sm font-medium text-slate-700">Password
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2" />
+          </label>
+          {error && <div className="rounded-md bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
+          <button type="submit" disabled={submitting || !connected} className="flex w-full items-center justify-center gap-2 rounded-md bg-emerald-700 px-4 py-3 text-sm font-medium text-white disabled:opacity-50">
+            <LogIn className="h-4 w-4" /> {submitting ? 'Signing in...' : 'Sign in'}
+          </button>
+        </form>
+        <div className="my-5 flex items-center gap-3 text-xs text-slate-400"><span className="h-px flex-1 bg-slate-200" />or<span className="h-px flex-1 bg-slate-200" /></div>
+        <button onClick={onRegisterClick} className="flex w-full items-center justify-center gap-2 rounded-md border border-blue-300 bg-white px-4 py-3 text-sm font-medium text-blue-700">
+          <UserPlus className="h-4 w-4" /> Create a new account
         </button>
       </div>
     </div>
@@ -101,6 +87,7 @@ export default function UserPortal() {
   const [showRegistration, setShowRegistration] = useState(false);
   const [registrationError, setRegistrationError] = useState(null);
   const [registrationSuccess, setRegistrationSuccess] = useState(null);
+  const [signInError, setSignInError] = useState(null);
   const [responseAction, setResponseAction] = useState(null);
 
   useEffect(() => {
@@ -144,6 +131,14 @@ export default function UserPortal() {
       } : prev);
     });
 
+    newSocket.on('participant-deleted', ({ userId }) => {
+      setInitState((prev) => prev ? {
+        ...prev,
+        users: prev.users.filter((user) => user.id !== userId),
+      } : prev);
+      setActiveUserId((current) => current === userId ? null : current);
+    });
+
     newSocket.on('event-state-changed', (data) => {
       setInitState((prev) => prev ? { ...prev, ...data } : prev);
     });
@@ -178,6 +173,16 @@ export default function UserPortal() {
     });
   }, [socket]);
 
+  const handleSignIn = useCallback(({ email, password }, done) => {
+    if (!socket) return;
+    setSignInError(null);
+    socket.emit('user:sign-in', { email, password }, (result) => {
+      if (result?.error) setSignInError(result.error);
+      else if (result?.user) setActiveUserId(result.user.id);
+      done();
+    });
+  }, [socket]);
+
   const handleRespond = useCallback((action) => {
     if (socket && activeUserId) {
       socket.emit('user:respond', { userId: activeUserId, action });
@@ -186,6 +191,7 @@ export default function UserPortal() {
   }, [socket, activeUserId]);
 
   const handleSignOut = useCallback(() => {
+    socket?.emit('user:sign-out');
     setActiveUserId(null);
     setResponseAction(null);
     setRegistrationSuccess(null);
@@ -193,7 +199,7 @@ export default function UserPortal() {
     const url = new URL(window.location.href);
     url.searchParams.delete('userId');
     window.history.pushState({}, '', url.pathname);
-  }, []);
+  }, [socket]);
 
   if (loading) {
     return (
@@ -209,25 +215,15 @@ export default function UserPortal() {
 
   const allUsers = initState?.users || [];
 
-  // Auto-select user from URL parameter if provided (e.g., from email link).
-  // Runs during render (not in an effect) because it must come after the
-  // conditional early returns above — a hook here would break rules-of-hooks.
-  if (urlUserId && !activeUserId) {
-    const foundUser = allUsers.find(u => u.id === urlUserId);
-    if (foundUser) {
-      setActiveUserId(foundUser.id);
-    }
-  }
-
   // Account selection / registration screen
   if (!activeUserId) {
     return (
       <>
-        <AccountPicker
-          users={allUsers}
+        <AuthScreen
           connected={Boolean(initState)}
-          onSelect={setActiveUserId}
+          onSignIn={handleSignIn}
           onRegisterClick={() => { setRegistrationError(null); setShowRegistration(true); }}
+          error={signInError}
         />
         {showRegistration && (
           <Registration

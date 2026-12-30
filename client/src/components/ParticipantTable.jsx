@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Search, Filter, CheckCircle, XCircle, Clock, AlertCircle, Sliders, RefreshCw } from 'lucide-react';
+import { Search, Filter, CheckCircle, XCircle, Clock, AlertCircle, Sliders, RefreshCw, Trash2 } from 'lucide-react';
 
 const STATUS_COLORS = {
   NOT_NOTIFIED: 'bg-slate-100 text-slate-600',
@@ -25,7 +25,7 @@ const STATUS_LABELS = {
   TIMED_OUT: 'Timed Out',
 };
 
-export default function ParticipantTable({ users = [], summary = {} }) {
+export default function ParticipantTable({ users = [], summary = {}, onDeleteUser }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('ALL');
   const [filterAsset, setFilterAsset] = useState('ALL');
@@ -210,12 +210,13 @@ export default function ParticipantTable({ users = [], summary = {} }) {
               <th className="px-4 py-3 text-right font-medium text-slate-600">
                 Reward<br />(₹)
               </th>
+              <th className="px-4 py-3 text-center font-medium text-slate-600">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {filteredUsers.length === 0 ? (
               <tr>
-                <td colSpan="14" className="px-8 py-12 text-center text-slate-500">
+                <td colSpan="15" className="px-8 py-12 text-center text-slate-500">
                   No users match the current filters
                 </td>
               </tr>
@@ -265,6 +266,23 @@ export default function ParticipantTable({ users = [], summary = {} }) {
                   </td>
                   <td className="px-3 py-3 text-right font-semibold text-slate-800">
                     {user.estimatedReward.toFixed(2)}
+                  </td>
+                  <td className="px-3 py-3 text-center">
+                    {!user.isBot && (
+                      <button
+                        type="button"
+                        title={`Delete ${user.name}`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          if (window.confirm(`Delete ${user.name} (${user.email})? This cannot be undone.`)) {
+                            onDeleteUser?.(user.id);
+                          }
+                        }}
+                        className="rounded-md p-2 text-rose-700 hover:bg-rose-50"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))

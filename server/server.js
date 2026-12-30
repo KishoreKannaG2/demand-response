@@ -5,7 +5,15 @@ const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
 const nodemailer = require('nodemailer');
-const { getAllUsers, addUser, updateUsers } = require('./db-sqlite');
+const bcrypt = require('bcryptjs');
+const {
+  getAllUsers,
+  getUserByEmail,
+  getPasswordHashByEmail,
+  addUser,
+  updateUsers,
+  deleteUser,
+} = require('./db-sqlite');
 
 const app = express();
 app.use(cors());
@@ -599,12 +607,13 @@ io.on('connection', (socket) => {
   });
 
   // User Registration - adds a real (non-bot) participant with their email
-  socket.on('user:register', (userData, callback) => {
+  socket.on('user:register', async (userData, callback) => {
     const name = String(userData?.name || '').trim();
     const email = String(userData?.email || '').trim().toLowerCase();
+    const password = String(userData?.password || '');
 
-    if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      const err = { error: 'Valid name and email are required' };
+    if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8) {
+      const err = { error: 'Valid name, email, and an 8-character password are required' };
       if (typeof callback === 'function') callback(err);
       return;
     }
@@ -644,6 +653,14 @@ io.on('connection', (socket) => {
       assetCategory = assetCategoryDefault;
     }
 
+    let passwordHash;
+    try {
+      passwordHash = await bcrypt.hash(password, 12);
+    } catch (error) {
+      console.error('[USER REGISTER] Password hashing failed:', error);
+      if (typeof callback === 'function') callback({ error: 'Unable to create account securely' });
+      return;
+    }
     const newUser = {
       id: `USR-${maxId + 1}`,
       name,
@@ -666,15 +683,50 @@ io.on('connection', (socket) => {
       isBot: false, // Real user: responds manually from the user dashboard
     };
     users.push(newUser);
-    addUser(newUser);
+    addUser({ ...newUser, passwordHash });
+    socket.authUserId = newUser.id;
     if (typeof callback === 'function') callback({ user: newUser });
     io.emit('participant-added', { user: newUser, summary: calculateSummary() });
     io.emit('participant-updated', { user: newUser, summary: calculateSummary() });
     console.log(`[USER REGISTERED] ${newUser.name} <${newUser.email}> as ${newUser.id}`);
   });
 
+  // User Sign In - verifies a password and binds this socket to the account
+  socket.on('user:sign-in', async ({ email: rawEmail, password: rawPassword }, callback) => {
+    const email = String(rawEmail || '').trim().toLowerCase();
+    const password = String(rawPassword || '');
+    const user = getUserByEmail(email);
+    const passwordHash = getPasswordHashByEmail(email);
+    let passwordMatches = false;
+    if (user && passwordHash) {
+      try {
+        passwordMatches = await bcrypt.compare(password, passwordHash);
+      } catch (error) {
+        console.error('[USER SIGN-IN] Password verification failed:', error);
+        if (typeof callback === 'function') callback({ error: 'Unable to verify password' });
+        return;
+      }
+    }
+    if (!user || !passwordHash || !passwordMatches) {
+      const error = !user
+        ? 'No account exists with this email'
+        : !passwordHash
+          ? 'This existing account has no password. Ask an admin to delete it, then register again.'
+          : 'Email or password is incorrect';
+      if (typeof callback === 'function') callback({ error });
+      return;
+    }
+    socket.authUserId = user.id;
+    if (typeof callback === 'function') callback({ user });
+  });
+
+  socket.on('user:sign-out', () => {
+    socket.authUserId = null;
+  });
+
   // User Interactive Respond
   socket.on('user:respond', ({ userId, action }) => {
+    if (socket.authUserId !== userId) return;
     const user = users.find(u => u.id === userId);
     if (user) {
       if (action === 'ACCEPT') {
@@ -689,6 +741,18 @@ io.on('connection', (socket) => {
       addUser(user);
       io.emit('participant-updated', { user, summary: calculateSummary() });
     }
+  });
+
+  socket.on('admin:delete-user', (userId, callback) => {
+    const index = users.findIndex((user) => user.id === userId && !user.isBot);
+    if (index === -1) {
+      if (typeof callback === 'function') callback({ error: 'Real user not found' });
+      return;
+    }
+    const [removedUser] = users.splice(index, 1);
+    deleteUser(removedUser.id);
+    io.emit('participant-deleted', { userId: removedUser.id, summary: calculateSummary() });
+    if (typeof callback === 'function') callback({ success: true });
   });
 
   // Scenario Controls

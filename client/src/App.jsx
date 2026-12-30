@@ -67,6 +67,14 @@ export default function App() {
       }) : prev);
     });
 
+    newSocket.on('participant-deleted', ({ userId, summary }) => {
+      setInitState((prev) => prev ? {
+        ...prev,
+        users: prev.users.filter((user) => user.id !== userId),
+        summary,
+      } : prev);
+    });
+
     newSocket.on('event-state-changed', (data) => {
       setInitState((prev) => prev ? { ...prev, ...data } : prev);
     });
@@ -98,6 +106,10 @@ export default function App() {
 
   const handleGenerateNew = useCallback(() => {
     socket?.emit('admin:generate-scenario');
+  }, [socket]);
+
+  const handleDeleteUser = useCallback((userId) => {
+    socket?.emit('admin:delete-user', userId);
   }, [socket]);
 
   const handleUpdateScenario = useCallback((key, value) => {
@@ -231,7 +243,7 @@ export default function App() {
               isSimulationRunning={isSimulationRunning}
             />
             <DemandResponseSection users={initState.users || []} />
-            <ParticipantTable users={initState.users || []} summary={initState.summary} />
+            <ParticipantTable users={initState.users || []} summary={initState.summary} onDeleteUser={handleDeleteUser} />
           </>
         ) : (
           <section className="rounded-md border border-slate-200 bg-white p-8 text-center">

@@ -41,6 +41,10 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_users_responseStatus ON users(responseStatus);
     CREATE INDEX IF NOT EXISTS idx_users_isBot ON users(isBot);
   `);
+  const columns = db.prepare("PRAGMA table_info(users)").all();
+  if (!columns.some((column) => column.name === 'passwordHash')) {
+    db.exec('ALTER TABLE users ADD COLUMN passwordHash TEXT');
+  }
 }
 
 initSchema();
@@ -49,14 +53,15 @@ initSchema();
 const stmtGetAll = db.prepare('SELECT * FROM users ORDER BY createdAt DESC');
 const stmtGetById = db.prepare('SELECT * FROM users WHERE id = ?');
 const stmtGetByEmail = db.prepare('SELECT * FROM users WHERE email = ?');
+const stmtGetPasswordHashByEmail = db.prepare('SELECT passwordHash FROM users WHERE email = ?');
 const stmtInsert = db.prepare(`
   INSERT INTO users (
-    id, name, email, location, connectedAsset, assetType, assetCategory,
+    id, name, email, passwordHash, location, connectedAsset, assetType, assetCategory,
     canExportToGrid, requestedReduction, responseStatus, acceptedAt,
     originalLoad, currentLoad, actualReduction, exportPower,
     energyShifted, estimatedReward, ramping, isBot
   ) VALUES (
-    @id, @name, @email, @location, @connectedAsset, @assetType, @assetCategory,
+    @id, @name, @email, @passwordHash, @location, @connectedAsset, @assetType, @assetCategory,
     @canExportToGrid, @requestedReduction, @responseStatus, @acceptedAt,
     @originalLoad, @currentLoad, @actualReduction, @exportPower,
     @energyShifted, @estimatedReward, @ramping, @isBot
@@ -66,6 +71,7 @@ const stmtUpdate = db.prepare(`
   UPDATE users SET
     name = @name,
     email = @email,
+    passwordHash = @passwordHash,
     location = @location,
     connectedAsset = @connectedAsset,
     assetType = @assetType,
@@ -133,12 +139,18 @@ function getUserByEmail(email) {
   return rowToUser(stmtGetByEmail.get(email));
 }
 
+/** Get a password hash for authentication without exposing it in user state */
+function getPasswordHashByEmail(email) {
+  return stmtGetPasswordHashByEmail.get(email)?.passwordHash || null;
+}
+
 /** Add or replace a single user */
 function addUser(user) {
   const existing = stmtGetById.get(user.id);
   // Convert booleans to integers for SQLite
   const params = {
     ...user,
+    passwordHash: user.passwordHash ?? existing?.passwordHash ?? null,
     assetCategory: user.assetCategory || 'demand-response',
     canExportToGrid: user.canExportToGrid ? 1 : 0,
     ramping: user.ramping ? 1 : 0,
@@ -158,6 +170,7 @@ function updateUsers(userArray) {
       const existing = stmtGetById.get(user.id);
       const params = {
         ...user,
+        passwordHash: user.passwordHash ?? existing?.passwordHash ?? null,
         assetCategory: user.assetCategory || 'demand-response',
         canExportToGrid: user.canExportToGrid ? 1 : 0,
         ramping: user.ramping ? 1 : 0,
@@ -207,6 +220,7 @@ module.exports = {
   getAllUsers,
   getUserById,
   getUserByEmail,
+  getPasswordHashByEmail,
   addUser,
   updateUsers,
   getRealUsers,
