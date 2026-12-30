@@ -11,11 +11,11 @@
     "responseStatus": "ACTIVE",
     "acceptedAt": "12:24:18 PM",
     "originalLoad": 3.9,
-    "currentLoad": 3.4,
-    "actualReduction": 0.5,
+    "currentLoad": 1.6,
+    "actualReduction": 2.3,
     "exportPower": 0,
-    "energyShifted": 0.0001,
-    "estimatedReward": 0,
+    "energyShifted": 2.312,
+    "estimatedReward": 34.68,
     "ramping": false,
     "isBot": true
   },
@@ -34,8 +34,8 @@
     "currentLoad": 5.9,
     "actualReduction": 0,
     "exportPower": 3.5,
-    "energyShifted": 6.5939,
-    "estimatedReward": 98.91,
+    "energyShifted": 10.4479,
+    "estimatedReward": 156.72,
     "ramping": false,
     "isBot": true
   },
@@ -73,9 +73,9 @@
     "originalLoad": 9.7,
     "currentLoad": 9.7,
     "actualReduction": 0,
-    "exportPower": 0.5,
-    "energyShifted": 0.0001,
-    "estimatedReward": 0,
+    "exportPower": 1.5,
+    "energyShifted": 1.5416,
+    "estimatedReward": 23.12,
     "ramping": false,
     "isBot": true
   },
@@ -119,4 +119,5 @@
     "ramping": false,
     "isBot": false
   }
+  
 ]

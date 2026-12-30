@@ -5,7 +5,7 @@ const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
 const nodemailer = require('nodemailer');
-const { getAllUsers, addUser, updateUsers } = require('./db');
+const { getAllUsers, addUser, updateUsers } = require('./db-sqlite');
 
 const app = express();
 app.use(cors());
@@ -251,14 +251,45 @@ const LOCATIONS = [
   'Zone 5 - South Hub'
 ];
 
-const ASSET_TYPES = [
-  { type: 'residential', name: 'Residential Smart AC', icon: 'home', defaultCap: 3.5 },
-  { type: 'ev', name: 'EV Charger (7.4 kW)', icon: 'zap', defaultCap: 7.4 },
-  { type: 'battery', name: 'Stationary Battery (10 kWh)', icon: 'battery', defaultCap: 5.0 },
-  { type: 'commercial', name: 'Commercial HVAC System', icon: 'building', defaultCap: 12.0 },
-  { type: 'v2g', name: 'V2G Fleet Charger', icon: 'truck', defaultCap: 10.0 },
-  { type: 'solar', name: 'Rooftop Solar Inverter', icon: 'sun', defaultCap: 4.0 }
-];
+// Appliance/Asset definitions for registration flow
+const ASSET_CATEGORIES = {
+  'v2g': {
+    label: 'V2G (Vehicle-to-Grid)',
+    description: 'Electric vehicles that can export power back to the grid',
+    icon: 'truck',
+    assets: [
+      { type: 'v2g', name: 'V2G Fleet Charger', icon: 'truck', defaultCap: 10.0 },
+      { type: 'ev', name: 'EV Charger (7.4 kW) - V2G Capable', icon: 'zap', defaultCap: 7.4 },
+    ]
+  },
+  'demand-response': {
+    label: 'Demand Response',
+    description: 'Appliances that can reduce consumption during peak events',
+    icon: 'home',
+    assets: [
+      { type: 'residential', name: 'Residential Smart AC', icon: 'home', defaultCap: 3.5 },
+      { type: 'commercial', name: 'Commercial HVAC System', icon: 'building', defaultCap: 12.0 },
+      { type: 'ev', name: 'EV Charger (7.4 kW) - Smart Charging', icon: 'zap', defaultCap: 7.4 },
+      { type: 'residential', name: 'Smart Water Heater', icon: 'droplet', defaultCap: 4.5 },
+      { type: 'residential', name: 'Pool Pump Controller', icon: 'waves', defaultCap: 2.0 },
+      { type: 'commercial', name: 'Industrial Refrigeration', icon: 'snowflake', defaultCap: 15.0 },
+      { type: 'residential', name: 'Smart Thermostat', icon: 'thermometer', defaultCap: 3.0 },
+    ]
+  },
+  'solar-battery': {
+    label: 'Solar & Battery',
+    description: 'Solar generation and battery storage systems',
+    icon: 'sun',
+    assets: [
+      { type: 'solar', name: 'Rooftop Solar Inverter', icon: 'sun', defaultCap: 4.0 },
+      { type: 'battery', name: 'Stationary Battery (10 kWh)', icon: 'battery', defaultCap: 5.0 },
+      { type: 'solar', name: 'Solar + Battery Hybrid System', icon: 'sun', defaultCap: 8.0 },
+    ]
+  }
+};
+
+// Flatten for backward compatibility
+const ASSET_TYPES = Object.values(ASSET_CATEGORIES).flatMap(cat => cat.assets);
 
 const DEMAND_RESPONSE_ASSETS = [
   ASSET_TYPES[0],
@@ -324,6 +355,7 @@ function generateUsers(count = 5) {
       location: LOCATIONS[i % LOCATIONS.length],
       connectedAsset: assetObj.name,
       assetType: assetObj.type,
+      assetCategory: 'v2g', // default category for generated users
       canExportToGrid: i === 2 || i === 4,
       requestedReduction: reqRed, // kW
       responseStatus: 'NOT_NOTIFIED', // NOT_NOTIFIED, NOTIFIED, PENDING, ACCEPTED, REJECTED, ACTIVE, COMPLETED
@@ -341,7 +373,7 @@ function generateUsers(count = 5) {
   return users;
 }
 
-// Initialize users from JSON persistence on startup
+// Initialize users from SQLite on startup
 function loadUsers() {
   const persisted = getAllUsers();
   if (persisted.length === 0) {
@@ -587,14 +619,40 @@ io.on('connection', (socket) => {
       return Number.isFinite(n) ? Math.max(max, n) : max;
     }, 1000);
     const baseline = parseFloat((2.5 + Math.random() * 3).toFixed(1));
+
+    // Use user-selected appliance if provided, otherwise round-robin default
+    let assetObj;
+    let assetCategory;
+    if (userData?.assetName && userData?.assetType && userData?.assetCategory) {
+      // Find the matching asset in our categories
+      assetObj = ASSET_TYPES.find(a => a.name === userData.assetName && a.type === userData.assetType);
+      assetCategory = userData.assetCategory;
+      // Fallback if not found
+      if (!assetObj) {
+        assetObj = ASSET_TYPES[users.length % ASSET_TYPES.length];
+        assetCategory = 'demand-response';
+        if (assetObj.type === 'v2g' || assetObj.type === 'ev') assetCategory = 'v2g';
+        else if (assetObj.type === 'solar' || assetObj.type === 'battery') assetCategory = 'solar-battery';
+      }
+    } else {
+      // Round-robin default
+      const assetObjDefault = ASSET_TYPES[users.length % ASSET_TYPES.length];
+      let assetCategoryDefault = 'demand-response';
+      if (assetObjDefault.type === 'v2g' || assetObjDefault.type === 'ev') assetCategoryDefault = 'v2g';
+      else if (assetObjDefault.type === 'solar' || assetObjDefault.type === 'battery') assetCategoryDefault = 'solar-battery';
+      assetObj = assetObjDefault;
+      assetCategory = assetCategoryDefault;
+    }
+
     const newUser = {
       id: `USR-${maxId + 1}`,
       name,
       email,
       location: LOCATIONS[users.length % LOCATIONS.length],
-      connectedAsset: ASSET_TYPES[users.length % ASSET_TYPES.length].name,
-      assetType: ASSET_TYPES[users.length % ASSET_TYPES.length].type,
-      canExportToGrid: false,
+      connectedAsset: assetObj.name,
+      assetType: assetObj.type,
+      assetCategory,
+      canExportToGrid: assetObj.type === 'v2g' || assetObj.type === 'battery',
       requestedReduction: parseFloat((baseline * 0.4).toFixed(1)),
       responseStatus: 'NOT_NOTIFIED',
       acceptedAt: null,
@@ -627,6 +685,8 @@ io.on('connection', (socket) => {
       } else if (action === 'REJECT') {
         user.responseStatus = 'REJECTED';
       }
+      // Persist response to SQLite so it survives server restarts
+      addUser(user);
       io.emit('participant-updated', { user, summary: calculateSummary() });
     }
   });
@@ -678,6 +738,8 @@ io.on('connection', (socket) => {
         u.energyShifted = 0;
         u.estimatedReward = 0;
       });
+      // Persist reset state to SQLite
+      updateUsers(users);
     }
     io.emit('sim-control-changed', { simulationControl, eventState, users, summary: calculateSummary() });
   });
@@ -701,6 +763,6 @@ server.listen(PORT, HOST, () => {
   } else {
     console.log(`📧 Email Notifications: DISABLED (Set EMAIL_NOTIFICATIONS=true and provide real SMTP credentials)`);
   }
-  console.log(`💾 User persistence: JSON file (${process.env.DB_PATH || './users.json'})`);
+  console.log(`💾 User persistence: SQLite database (${process.env.DB_PATH || './users.db'})`);
   console.log(`${'='.repeat(56)}\n`);
 });
