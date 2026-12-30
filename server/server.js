@@ -24,9 +24,7 @@ const io = new Server(server, {
   }
 });
 
-// Local: 127.0.0.1:3001 | Cloud (Render): 0.0.0.0:process.env.PORT
 const PORT = process.env.PORT || 3001;
-const HOST = process.env.PORT ? '0.0.0.0' : '127.0.0.1';
 
 // Master Grid & Scenario State
 let scenario = {
