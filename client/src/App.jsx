@@ -21,8 +21,8 @@ import ScenarioControls from './components/ScenarioControls';
 const SERVER_URL = 'http://127.0.0.1:3001';
 
 const DEFAULT_SCENARIO = {
-  gridDemand: 500,
-  gridSupply: 600,
+  gridDemand: 550,
+  gridSupply: 500,
   solarGen: 85,
   evLoad: 45,
   batteryAvail: 30,

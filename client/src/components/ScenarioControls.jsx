@@ -3,7 +3,7 @@ import { RotateCcw, SlidersHorizontal } from 'lucide-react';
 
 const SLIDERS = [
   { key: 'gridDemand', label: 'Grid demand', min: 400, max: 800, step: 10, unit: 'MW' },
-  { key: 'gridSupply', label: 'Grid supply', min: 550, max: 900, step: 10, unit: 'MW' },
+  { key: 'gridSupply', label: 'Grid supply', min: 400, max: 800, step: 10, unit: 'MW' },
   { key: 'solarGen', label: 'Solar generation', min: 20, max: 150, step: 5, unit: 'MW' },
   { key: 'evLoad', label: 'EV charging load', min: 10, max: 80, step: 5, unit: 'MW' },
   { key: 'batteryAvail', label: 'Battery available', min: 5, max: 50, step: 5, unit: 'MW' },
@@ -30,6 +30,11 @@ export default function ScenarioControls({ scenario, onScenarioChange, onGenerat
         <div>
           <h3 className="font-semibold text-slate-900">Scenario configuration</h3>
           <p className="mt-1 text-sm text-slate-500">Set operating assumptions for the simulation.</p>
+          {scenario.gridSupply >= scenario.gridDemand && (
+            <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-800">
+              <span>⚠</span> Supply ≥ Demand — no deficit to mitigate
+            </div>
+          )}
         </div>
         <button
           type="button"

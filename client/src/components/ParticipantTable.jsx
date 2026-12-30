@@ -29,8 +29,8 @@ export default function ParticipantTable({ users = [], summary = {} }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('ALL');
   const [filterAsset, setFilterAsset] = useState('ALL');
-  const [sortBy, setSortBy] = useState('status');
-  const [sortOrder, setSortOrder] = useState('asc');
+  const sortBy = 'status';
+  const sortOrder = 'asc';
   const [selectedUser, setSelectedUser] = useState(null);
 
   // Asset types mapping

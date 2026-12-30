@@ -4,7 +4,9 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node server.js"
+    "dev": "node server.js",
+    "lint": "eslint . --max-warnings 0",
+    "test": "node --test"
   },
   "dependencies": {
     "cors": "^2.8.5",
@@ -12,5 +14,9 @@
     "express": "^4.19.2",
     "nodemailer": "^10.6.5",
     "socket.io": "^4.7.5"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^8.57.1"
   }
 }

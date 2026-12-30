@@ -11,6 +11,11 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
+// Health endpoint for CI integration test
+app.get('/health', (_req, res) => {
+  res.json({ status: 'ok', uptime: process.uptime() });
+});
+
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
@@ -23,8 +28,8 @@ const PORT = 3001;
 
 // Master Grid & Scenario State
 let scenario = {
-  gridDemand: 500, // MW
-  gridSupply: 600, // MW
+  gridDemand: 550, // MW
+  gridSupply: 500, // MW
   solarGen: 85, // MW
   evLoad: 45, // MW
   batteryAvail: 30, // MW
@@ -346,6 +351,19 @@ function loadUsers() {
   } else {
     // Rehydrate all persisted users (including bots + real registered users)
     users = persisted;
+    // If the grid is idle (fresh start or after RESET), real users must be
+    // returned to NOT_NOTIFIED so the demand-response card doesn't show
+    // stale requests from a completed event.
+    if (eventState.status === 'IDLE') {
+      users.forEach(u => {
+        if (!u.isBot) {
+          u.responseStatus = 'NOT_NOTIFIED';
+          u.acceptedAt = null;
+        }
+      });
+      // Persist the corrected statuses
+      updateUsers(users);
+    }
     console.log(`[DB INIT] Loaded ${users.length} users from database`);
   }
 }
@@ -426,7 +444,6 @@ setInterval(() => {
   }
 
   // Update physical asset ramp & energy calculations
-  let changes = false;
   const elapsedHours = 1 / 3600; // 1 second in hours
 
   users.forEach(u => {
@@ -441,7 +458,6 @@ setInterval(() => {
         if (u.currentLoad > targetLoad) {
           // Ramp down by 0.5 kW/s until target reached
           u.currentLoad = Math.max(targetLoad, u.currentLoad - 0.5);
-          changes = true;
         }
         u.actualReduction = parseFloat((u.originalLoad - u.currentLoad).toFixed(2));
         u.exportPower = 0;
@@ -616,7 +632,13 @@ io.on('connection', (socket) => {
 
   // Scenario Controls
   socket.on('admin:update-scenario', (newScenario) => {
-    scenario = { ...scenario, ...newScenario };
+    const merged = { ...scenario, ...newScenario };
+    // Demand response only makes sense when demand >= supply (tight grid).
+    // If admin sets supply > demand, warn but allow (simulation still runs).
+    if (merged.gridSupply >= merged.gridDemand) {
+      console.warn(`[SCENARIO] Warning: gridSupply (${merged.gridSupply} MW) >= gridDemand (${merged.gridDemand} MW) — no supply deficit to mitigate.`);
+    }
+    scenario = merged;
     // Recalculate requested reductions
     users.forEach(u => {
       u.requestedReduction = parseFloat((u.originalLoad * 0.4).toFixed(1));

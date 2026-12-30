@@ -4,7 +4,6 @@ import {
   AlertCircle,
   CheckCircle,
   Clock,
-  Target,
   Users,
   Zap,
 } from 'lucide-react';

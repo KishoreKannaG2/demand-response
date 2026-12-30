@@ -261,12 +261,18 @@ export default function UserPortal() {
   }
 
   const config = STATUS_CONFIG[userDetails.responseStatus] || STATUS_CONFIG.NOT_NOTIFIED;
-  const canRespond = userDetails.responseStatus === 'NOTIFIED' || userDetails.responseStatus === 'PENDING';
   const eventStatus = initState?.eventState?.status || 'IDLE';
+  const isEventActive = eventStatus === 'ACTIVE' || eventStatus === 'PAUSED';
+  // Card appears only when an event is running AND the user hasn't responded yet
+  const canRespond = isEventActive && (userDetails.responseStatus === 'NOTIFIED' || userDetails.responseStatus === 'PENDING');
 
   let statusMessage = '';
   if (userDetails.responseStatus === 'NOTIFIED') {
-    statusMessage = 'A demand response event is active in your area — check your email and respond below.';
+    if (isEventActive) {
+      statusMessage = 'A demand response event is active in your area — check your email and respond below.';
+    } else {
+      statusMessage = 'Awaiting the next demand response event.';
+    }
   } else if (userDetails.responseStatus === 'ACCEPTED' || userDetails.responseStatus === 'ACTIVE') {
     statusMessage = 'Your asset is responding to the demand response event. Your load is being reduced and you are earning rewards.';
   } else if (userDetails.responseStatus === 'REJECTED') {
