@@ -14,7 +14,7 @@ import {
 import { io } from 'socket.io-client';
 import Registration from './Registration';
 
-const SERVER_URL = 'http://127.0.0.1:3001';
+const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://127.0.0.1:3001';
 
 // Parse user ID from URL path (e.g., /user/USR-123)
 const urlParams = new URLSearchParams(window.location.search);
