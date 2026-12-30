@@ -18,7 +18,7 @@ import GridDiagram from './components/GridDiagram';
 import ParticipantTable from './components/ParticipantTable';
 import ScenarioControls from './components/ScenarioControls';
 
-const SERVER_URL = 'http://127.0.0.1:3001';
+const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://127.0.0.1:3001';
 
 const DEFAULT_SCENARIO = {
   gridDemand: 550,
