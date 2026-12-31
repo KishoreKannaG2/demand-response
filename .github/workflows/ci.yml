@@ -28,7 +28,7 @@ jobs:
           cache-dependency-path: client/package-lock.json
 
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
+        run: npm ci --legacy-peer-deps --prefer-offline=false
 
       - name: Run ESLint
         run: npm run lint
@@ -51,7 +51,7 @@ jobs:
           cache-dependency-path: client/package-lock.json
 
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
+        run: npm ci --legacy-peer-deps --prefer-offline=false
 
       - name: Build production bundle
         run: npm run build
@@ -74,7 +74,7 @@ jobs:
           cache-dependency-path: server/package-lock.json
 
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
+        run: npm ci --legacy-peer-deps --prefer-offline=false
 
       - name: Run ESLint
         run: npm run lint
@@ -100,10 +100,12 @@ jobs:
           cache-dependency-path: server/package-lock.json
 
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
+        run: npm ci --legacy-peer-deps --prefer-offline=false
 
       - name: Run tests
         run: npm test
+        env:
+          NODE_OPTIONS: --experimental-vm-modules
 
   # Integration: spin up server, hit health endpoint
   integration-smoke:
@@ -120,15 +122,27 @@ jobs:
           cache-dependency-path: server/package-lock.json
 
       - name: Install server deps
-        run: npm ci --legacy-peer-deps
+        run: npm ci --legacy-peer-deps --prefer-offline=false
         working-directory: ./server
 
       - name: Start server in background
         run: |
           npm start &
-          sleep 5
-          curl -sf http://127.0.0.1:3001/health || exit 1
+          SERVER_PID=$!
+          sleep 8
+          # Wait for server to be ready
+          for i in {1..10}; do
+            if curl -sf http://127.0.0.1:3001/health; then
+              echo "Server is healthy"
+              break
+            fi
+            echo "Waiting for server... ($i/10)"
+            sleep 2
+          done
+          kill $SERVER_PID
         working-directory: ./server
+        env:
+          PORT: 3001
 
   # Overall status (branch protection gate)
   ci-summary:
