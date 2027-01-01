@@ -1,6 +1,4 @@
 
-# GridFlex - Render deployment configuration
-
 services:
   # Backend API + WebSocket
   - type: web
@@ -21,7 +19,6 @@ services:
   - type: web
     name: gridflex-client
     runtime: static
-    plan: free
     buildCommand: cd client && npm ci --legacy-peer-deps && npm run build
     staticPublishPath: ./client/dist
     envVars:
