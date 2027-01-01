@@ -57,19 +57,61 @@ function verifyEmailResponseToken(token) {
   const userId = payload.slice(0, firstDot);
   const eventStart = payload.slice(firstDot + 1, lastDot);
   const action = payload.slice(lastDot + 1);
-  if (!userId || !eventStart || action !== 'ACCEPT') return null;
+  if (!userId || !eventStart || (action !== 'ACCEPT' && action !== 'REJECT')) return null;
   return { userId, eventStart, action };
 }
 
 app.get('/api/email-response', (req, res) => {
   const verified = verifyEmailResponseToken(req.query.token);
   if (!verified) {
-    res.status(400).send('<h2>Invalid or expired response link</h2>');
+    res.status(400).send(`
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>Invalid Link</title>
+          <style>
+            body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #f8f9fa; }
+            .container { text-align: center; padding: 40px; background: white; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); max-width: 400px; }
+            h2 { color: #ef4444; margin-top: 0; }
+            p { color: #6c757d; }
+            a { color: #2563eb; text-decoration: none; }
+          </style>
+        </head>
+        <body>
+          <div class="container">
+            <h2>Invalid or Expired Link</h2>
+            <p>This response link is invalid or has expired.</p>
+            <p><a href="/">Return to GridFlex</a></p>
+          </div>
+        </body>
+      </html>
+    `);
     return;
   }
   const user = users.find((participant) => participant.id === verified.userId);
   if (!user) {
-    res.status(404).send('<h2>Participant account not found</h2>');
+    res.status(404).send(`
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>Account Not Found</title>
+          <style>
+            body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #f8f9fa; }
+            .container { text-align: center; padding: 40px; background: white; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); max-width: 400px; }
+            h2 { color: #ef4444; margin-top: 0; }
+            p { color: #6c757d; }
+            a { color: #2563eb; text-decoration: none; }
+          </style>
+        </head>
+        <body>
+          <div class="container">
+            <h2>Account Not Found</h2>
+            <p>No participant account found for this link.</p>
+            <p><a href="/">Return to GridFlex</a></p>
+          </div>
+        </body>
+      </html>
+    `);
     return;
   }
   if (
@@ -77,18 +119,74 @@ app.get('/api/email-response', (req, res) => {
     eventState.startTime !== verified.eventStart ||
     (user.responseStatus !== 'NOTIFIED' && user.responseStatus !== 'PENDING')
   ) {
-    res.status(409).send('<h2>This response link is no longer active</h2>');
+    res.status(409).send(`
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>Link No Longer Active</title>
+          <style>
+            body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #f8f9fa; }
+            .container { text-align: center; padding: 40px; background: white; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); max-width: 400px; }
+            h2 { color: #f59e0b; margin-top: 0; }
+            p { color: #6c757d; }
+            a { color: #2563eb; text-decoration: none; }
+          </style>
+        </head>
+        <body>
+          <div class="container">
+            <h2>Link No Longer Active</h2>
+            <p>This response link is no longer valid. The event may have ended or you may have already responded.</p>
+            <p><a href="/">Return to GridFlex</a></p>
+          </div>
+        </body>
+      </html>
+    `);
     return;
   }
-  user.responseStatus = 'ACCEPTED';
-  user.acceptedAt = new Date().toLocaleTimeString();
+
+  const isAccept = verified.action === 'ACCEPT';
+  user.responseStatus = isAccept ? 'ACCEPTED' : 'REJECTED';
+  if (isAccept) user.acceptedAt = new Date().toLocaleTimeString();
   addUser(user);
   io.emit('participant-updated', { user, summary: calculateSummary() });
+
   const clientUrl = (process.env.CLIENT_URL || 'http://localhost:3000').replace(/\/$/, '');
   const portalUrl =
     `${clientUrl}/#/user?email=${encodeURIComponent(user.email)}` +
     `&userId=${encodeURIComponent(user.id)}`;
-  res.redirect(302, portalUrl);
+
+  // Render a success page that redirects to the portal
+  res.send(`
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <title>${isAccept ? 'Accepted' : 'Declined'} - GridFlex</title>
+        <style>
+          body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #f8f9fa; }
+          .container { text-align: center; padding: 40px; background: white; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); max-width: 400px; }
+          .icon { font-size: 48px; margin-bottom: 16px; }
+          h2 { margin-top: 0; color: ${isAccept ? '#10b981' : '#ef4444'}; }
+          p { color: #6c757d; margin-bottom: 24px; }
+          .btn { display: inline-block; background: #2563eb; color: white; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: 600; }
+          .btn:hover { background: #1d4ed8; }
+        </style>
+      </head>
+      <body>
+        <div class="container">
+          <div class="icon">${isAccept ? '✅' : '❌'}</div>
+          <h2>${isAccept ? 'Response Accepted!' : 'Response Declined'}</h2>
+          <p>${isAccept
+            ? 'Thank you for participating in this demand response event. Your asset will now respond to grid signals.'
+            : 'You have declined participation in this event. Your electricity service will not be affected.'}</p>
+          <p>Redirecting to your participant portal...</p>
+          <a href="${portalUrl}" class="btn">Open Portal</a>
+          <script>
+            setTimeout(() => { window.location.href = "${portalUrl}"; }, 2000);
+          </script>
+        </div>
+      </body>
+    </html>
+  `);
 });
 
 // Health endpoint for CI integration test
@@ -227,8 +325,10 @@ async function sendEmailNotification(user, eventName = 'Demand Response') {
       process.env.RENDER_EXTERNAL_URL ||
       'http://127.0.0.1:3001'
     ).replace(/\/$/, '');
-    const token = createEmailResponseToken(user.id, eventState.startTime, 'ACCEPT');
-    const responseUrl = `${serverUrl}/api/email-response?token=${encodeURIComponent(token)}`;
+    const acceptToken = createEmailResponseToken(user.id, eventState.startTime, 'ACCEPT');
+    const rejectToken = createEmailResponseToken(user.id, eventState.startTime, 'REJECT');
+    const acceptUrl = `${serverUrl}/api/email-response?token=${encodeURIComponent(acceptToken)}`;
+    const rejectUrl = `${serverUrl}/api/email-response?token=${encodeURIComponent(rejectToken)}`;
     const potentialReward =
       user.requestedReduction *
       (scenario.eventDuration / 3600) *
@@ -307,8 +407,8 @@ async function sendEmailNotification(user, eventName = 'Demand Response') {
                 </div>
 
                 <div style="margin-top: 24px;">
-                  <a href="${responseUrl}" class="button">Accept Response</a>
-                  <a href="#" onclick="event.preventDefault()" class="button button-reject">Decline</a>
+                  <a href="${acceptUrl}" class="button">Accept Response</a>
+                  <a href="${rejectUrl}" class="button button-reject">Decline</a>
                 </div>
                 <p style="font-size: 12px; color: #6c757d; margin-top: 16px;">Acceptance is optional. Declining will not affect your bill.</p>
               </div>

@@ -6,14 +6,25 @@ services:
     runtime: node
     region: oregon
     plan: free
-    buildCommand: cd server && npm ci --legacy-peer-deps
+    buildCommand: cd server && npm ci --legacy-peer-deps && npm rebuild better-sqlite3
     startCommand: cd server && npm start
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
         value: production
       - key: EMAIL_NOTIFICATIONS
-        value: "false"
+        value: "true"
+      - key: SERVER_URL
+        value: https://gridflex-server.onrender.com
+      - key: CLIENT_URL
+        value: https://gridflex-client.onrender.com
+      # Set these as secrets in Render dashboard (Environment > Secret Files / Environment Variables):
+      # - SMTP_HOST (e.g., smtp.gmail.com)
+      # - SMTP_PORT (e.g., 587)
+      # - SMTP_USER (your email)
+      # - SMTP_PASS (your app password)
+      # - SMTP_FROM (e.g., GridFlex <noreply@yourdomain.com>)
+      # - EMAIL_RESPONSE_SECRET (random 32+ char string for HMAC signing)
 
   # Frontend React static site
   - type: web
@@ -23,7 +34,7 @@ services:
     staticPublishPath: ./client/dist
     envVars:
       - key: VITE_SERVER_URL
-        value: https://REPLACE-WITH-YOUR-BACKEND.onrender.com
+        value: https://gridflex-server.onrender.com
     routes:
       - type: rewrite
         source: /*
