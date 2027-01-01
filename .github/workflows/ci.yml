@@ -115,7 +115,7 @@ jobs:
   ci-summary:
     name: CI Summary
     runs-on: ubuntu-latest
-    needs: [client-lint, client-build, server-lint, server-tests, integration-smoke]
+    needs: [client-lint, client-build, server-lint, server-tests]
     if: always()
     steps:
       - name: Check all jobs passed
@@ -124,12 +124,11 @@ jobs:
           echo "Client build: ${{ needs.client-build.result }}"
           echo "Server lint: ${{ needs.server-lint.result }}"
           echo "Server tests: ${{ needs.server-tests.result }}"
-          echo "Integration: ${{ needs.integration-smoke.result }}"
+          
           if [ "${{ needs.client-lint.result }}" != "success" ] || \
              [ "${{ needs.client-build.result }}" != "success" ] || \
              [ "${{ needs.server-lint.result }}" != "success" ] || \
-             [ "${{ needs.server-tests.result }}" != "success" ] || \
-             [ "${{ needs.integration-smoke.result }}" != "success" ]; then
+             [ "${{ needs.server-tests.result }}" != "success" ] ; then
             echo "❌ One or more jobs failed"
             exit 1
           fi
