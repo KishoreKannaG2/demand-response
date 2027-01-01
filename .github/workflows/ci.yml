@@ -102,6 +102,9 @@ jobs:
       - name: Install dependencies
         run: npm ci --legacy-peer-deps --prefer-offline=false
 
+      - name: Rebuild native modules (better-sqlite3)
+        run: npm rebuild better-sqlite3
+
       - name: Run tests
         run: npm test
         env:
@@ -123,6 +126,10 @@ jobs:
 
       - name: Install server deps
         run: npm ci --legacy-peer-deps --prefer-offline=false
+        working-directory: ./server
+
+      - name: Rebuild native modules (better-sqlite3)
+        run: npm rebuild better-sqlite3
         working-directory: ./server
 
       - name: Start server in background
