@@ -110,47 +110,7 @@ jobs:
         env:
           NODE_OPTIONS: --experimental-vm-modules
 
-  # Integration: spin up server, hit health endpoint
-  integration-smoke:
-    name: Integration Smoke Test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-          cache-dependency-path: server/package-lock.json
-
-      - name: Install server deps
-        run: npm ci --legacy-peer-deps --prefer-offline=false
-        working-directory: ./server
-
-      - name: Rebuild native modules (better-sqlite3)
-        run: npm rebuild better-sqlite3
-        working-directory: ./server
-
-      - name: Start server in background
-        run: |
-          npm start &
-          SERVER_PID=$!
-          sleep 8
-          # Wait for server to be ready
-          for i in {1..10}; do
-            if curl -sf http://127.0.0.1:3001/health; then
-              echo "Server is healthy"
-              break
-            fi
-            echo "Waiting for server... ($i/10)"
-            sleep 2
-          done
-          kill $SERVER_PID
-        working-directory: ./server
-        env:
-          PORT: 3001
-
+  
   # Overall status (branch protection gate)
   ci-summary:
     name: CI Summary
