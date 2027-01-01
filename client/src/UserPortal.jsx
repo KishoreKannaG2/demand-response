@@ -14,6 +14,9 @@ import { io } from 'socket.io-client';
 import Registration from './Registration';
 
 const SERVER_URL = import.meta.env.VITE_SERVER_URL || 'http://127.0.0.1:3001';
+const SESSION_KEY = 'gridflex_session_token';
+const emailParam = new URLSearchParams(window.location.hash.split('?')[1] || '').get('email');
+const linkEmail = emailParam?.trim().toLowerCase();
 
 const STATUS_CONFIG = {
   NOT_NOTIFIED: { label: 'Not Notified', color: 'bg-slate-100 text-slate-600', icon: null },
@@ -28,7 +31,7 @@ const STATUS_CONFIG = {
 };
 
 function AuthScreen({ onSignIn, onRegisterClick, connected, error }) {
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(emailParam || '');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -156,6 +159,17 @@ export default function UserPortal() {
       setLoading(false);
     });
 
+    const sessionToken = window.localStorage.getItem(SESSION_KEY);
+    if (sessionToken) {
+      newSocket.emit('user:restore-session', { sessionToken }, (result) => {
+        if (result?.user && (!linkEmail || result.user.email.toLowerCase() === linkEmail)) {
+          setActiveUserId(result.user.id);
+        } else if (!result?.user) {
+          window.localStorage.removeItem(SESSION_KEY);
+        }
+      });
+    }
+
     return () => newSocket.disconnect();
   }, []);
 
@@ -166,6 +180,7 @@ export default function UserPortal() {
       if (result?.error) {
         setRegistrationError(result.error);
       } else if (result?.user) {
+        window.localStorage.setItem(SESSION_KEY, result.sessionToken);
         setRegistrationSuccess(result.user);
         setShowRegistration(false);
         setActiveUserId(result.user.id);
@@ -178,7 +193,10 @@ export default function UserPortal() {
     setSignInError(null);
     socket.emit('user:sign-in', { email, password }, (result) => {
       if (result?.error) setSignInError(result.error);
-      else if (result?.user) setActiveUserId(result.user.id);
+      else if (result?.user) {
+        window.localStorage.setItem(SESSION_KEY, result.sessionToken);
+        setActiveUserId(result.user.id);
+      }
       done();
     });
   }, [socket]);
@@ -191,7 +209,9 @@ export default function UserPortal() {
   }, [socket, activeUserId]);
 
   const handleSignOut = useCallback(() => {
-    socket?.emit('user:sign-out');
+    const sessionToken = window.localStorage.getItem(SESSION_KEY);
+    socket?.emit('user:sign-out', { sessionToken });
+    window.localStorage.removeItem(SESSION_KEY);
     setActiveUserId(null);
     setResponseAction(null);
     setRegistrationSuccess(null);

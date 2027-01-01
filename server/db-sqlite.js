@@ -45,6 +45,9 @@ function initSchema() {
   if (!columns.some((column) => column.name === 'passwordHash')) {
     db.exec('ALTER TABLE users ADD COLUMN passwordHash TEXT');
   }
+  if (!columns.some((column) => column.name === 'sessionToken')) {
+    db.exec('ALTER TABLE users ADD COLUMN sessionToken TEXT');
+  }
 }
 
 initSchema();
@@ -53,7 +56,9 @@ initSchema();
 const stmtGetAll = db.prepare('SELECT * FROM users ORDER BY createdAt DESC');
 const stmtGetById = db.prepare('SELECT * FROM users WHERE id = ?');
 const stmtGetByEmail = db.prepare('SELECT * FROM users WHERE email = ?');
+const stmtGetBySessionToken = db.prepare('SELECT * FROM users WHERE sessionToken = ?');
 const stmtGetPasswordHashByEmail = db.prepare('SELECT passwordHash FROM users WHERE email = ?');
+const stmtSetSessionToken = db.prepare('UPDATE users SET sessionToken = ?, updatedAt = datetime(\'now\') WHERE id = ?');
 const stmtInsert = db.prepare(`
   INSERT INTO users (
     id, name, email, passwordHash, location, connectedAsset, assetType, assetCategory,
@@ -139,6 +144,16 @@ function getUserByEmail(email) {
   return rowToUser(stmtGetByEmail.get(email));
 }
 
+/** Get a user by a browser session token */
+function getUserBySessionToken(sessionToken) {
+  return rowToUser(stmtGetBySessionToken.get(sessionToken));
+}
+
+/** Store or clear a browser session token */
+function setSessionToken(userId, sessionToken) {
+  stmtSetSessionToken.run(sessionToken, userId);
+}
+
 /** Get a password hash for authentication without exposing it in user state */
 function getPasswordHashByEmail(email) {
   return stmtGetPasswordHashByEmail.get(email)?.passwordHash || null;
@@ -220,6 +235,8 @@ module.exports = {
   getAllUsers,
   getUserById,
   getUserByEmail,
+  getUserBySessionToken,
+  setSessionToken,
   getPasswordHashByEmail,
   addUser,
   updateUsers,

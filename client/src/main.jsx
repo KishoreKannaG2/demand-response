@@ -62,6 +62,7 @@ function HomePage({ onSelect }) {
 
 function AppWithRouter() {
   const route = useHashRoute();
+  const baseRoute = route.split('?')[0];
 
   // Home page
   if (route === '#/' || route === '#' || route === '') {
@@ -84,7 +85,7 @@ function AppWithRouter() {
   }
 
   // User portal
-  if (route === '#/user') {
+  if (baseRoute === '#/user') {
     return (
       <div>
         <nav className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3">

@@ -6,10 +6,13 @@ const { Server } = require('socket.io');
 const cors = require('cors');
 const nodemailer = require('nodemailer');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const {
   getAllUsers,
   getUserByEmail,
+  getUserBySessionToken,
   getPasswordHashByEmail,
+  setSessionToken,
   addUser,
   updateUsers,
   deleteUser,
@@ -18,6 +21,75 @@ const {
 const app = express();
 app.use(cors());
 app.use(express.json());
+
+const EMAIL_RESPONSE_SECRET =
+  process.env.EMAIL_RESPONSE_SECRET ||
+  process.env.APP_SECRET ||
+  'gridflex-dev-secret-change-me';
+
+function createEmailResponseToken(userId, eventStart, action) {
+  const payload = `${userId}.${eventStart}.${action}`;
+  const signature = crypto
+    .createHmac('sha256', EMAIL_RESPONSE_SECRET)
+    .update(payload)
+    .digest('base64url');
+  return `${Buffer.from(payload).toString('base64url')}.${signature}`;
+}
+
+function verifyEmailResponseToken(token) {
+  const [encodedPayload, signature] = String(token || '').split('.');
+  if (!encodedPayload || !signature) return null;
+  let payload;
+  try {
+    payload = Buffer.from(encodedPayload, 'base64url').toString('utf8');
+  } catch {
+    return null;
+  }
+  const expected = crypto
+    .createHmac('sha256', EMAIL_RESPONSE_SECRET)
+    .update(payload)
+    .digest('base64url');
+  if (Buffer.from(signature).length !== Buffer.from(expected).length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return null;
+  const firstDot = payload.indexOf('.');
+  const lastDot = payload.lastIndexOf('.');
+  if (firstDot <= 0 || lastDot <= firstDot) return null;
+  const userId = payload.slice(0, firstDot);
+  const eventStart = payload.slice(firstDot + 1, lastDot);
+  const action = payload.slice(lastDot + 1);
+  if (!userId || !eventStart || action !== 'ACCEPT') return null;
+  return { userId, eventStart, action };
+}
+
+app.get('/api/email-response', (req, res) => {
+  const verified = verifyEmailResponseToken(req.query.token);
+  if (!verified) {
+    res.status(400).send('<h2>Invalid or expired response link</h2>');
+    return;
+  }
+  const user = users.find((participant) => participant.id === verified.userId);
+  if (!user) {
+    res.status(404).send('<h2>Participant account not found</h2>');
+    return;
+  }
+  if (
+    (eventState.status !== 'ACTIVE' && eventState.status !== 'PAUSED') ||
+    eventState.startTime !== verified.eventStart ||
+    (user.responseStatus !== 'NOTIFIED' && user.responseStatus !== 'PENDING')
+  ) {
+    res.status(409).send('<h2>This response link is no longer active</h2>');
+    return;
+  }
+  user.responseStatus = 'ACCEPTED';
+  user.acceptedAt = new Date().toLocaleTimeString();
+  addUser(user);
+  io.emit('participant-updated', { user, summary: calculateSummary() });
+  const clientUrl = (process.env.CLIENT_URL || 'http://localhost:3000').replace(/\/$/, '');
+  const portalUrl =
+    `${clientUrl}/#/user?email=${encodeURIComponent(user.email)}` +
+    `&userId=${encodeURIComponent(user.id)}`;
+  res.redirect(302, portalUrl);
+});
 
 // Health endpoint for CI integration test
 app.get('/health', (_req, res) => {
@@ -150,6 +222,17 @@ async function sendEmailNotification(user, eventName = 'Demand Response') {
       return;
     }
 
+    const serverUrl = (
+      process.env.SERVER_URL ||
+      process.env.RENDER_EXTERNAL_URL ||
+      'http://127.0.0.1:3001'
+    ).replace(/\/$/, '');
+    const token = createEmailResponseToken(user.id, eventState.startTime, 'ACCEPT');
+    const responseUrl = `${serverUrl}/api/email-response?token=${encodeURIComponent(token)}`;
+    const potentialReward =
+      user.requestedReduction *
+      (scenario.eventDuration / 3600) *
+      scenario.rewardRate;
     const mailOptions = {
       from: emailSettings.from,
       to: user.email,
@@ -219,12 +302,12 @@ async function sendEmailNotification(user, eventName = 'Demand Response') {
                   </div>
                   <div class="info-item">
                     <span class="info-label">Potential Reward:</span>
-                    <span class="info-value">Up to ₹${(user.estimatedReward).toFixed(2)}</span>
+                    <span class="info-value">Up to ₹${potentialReward.toFixed(2)}</span>
                   </div>
                 </div>
 
                 <div style="margin-top: 24px;">
-                  <a href="/user/${user.id}" class="button">Accept Response</a>
+                  <a href="${responseUrl}" class="button">Accept Response</a>
                   <a href="#" onclick="event.preventDefault()" class="button button-reject">Decline</a>
                 </div>
                 <p style="font-size: 12px; color: #6c757d; margin-top: 16px;">Acceptance is optional. Declining will not affect your bill.</p>
@@ -661,6 +744,7 @@ io.on('connection', (socket) => {
       if (typeof callback === 'function') callback({ error: 'Unable to create account securely' });
       return;
     }
+    const sessionToken = crypto.randomBytes(32).toString('hex');
     const newUser = {
       id: `USR-${maxId + 1}`,
       name,
@@ -684,8 +768,9 @@ io.on('connection', (socket) => {
     };
     users.push(newUser);
     addUser({ ...newUser, passwordHash });
+    setSessionToken(newUser.id, sessionToken);
     socket.authUserId = newUser.id;
-    if (typeof callback === 'function') callback({ user: newUser });
+    if (typeof callback === 'function') callback({ user: newUser, sessionToken });
     io.emit('participant-added', { user: newUser, summary: calculateSummary() });
     io.emit('participant-updated', { user: newUser, summary: calculateSummary() });
     console.log(`[USER REGISTERED] ${newUser.name} <${newUser.email}> as ${newUser.id}`);
@@ -717,10 +802,24 @@ io.on('connection', (socket) => {
       return;
     }
     socket.authUserId = user.id;
+    const sessionToken = crypto.randomBytes(32).toString('hex');
+    setSessionToken(user.id, sessionToken);
+    if (typeof callback === 'function') callback({ user, sessionToken });
+  });
+
+  socket.on('user:restore-session', ({ sessionToken }, callback) => {
+    const user = getUserBySessionToken(String(sessionToken || ''));
+    if (!user) {
+      if (typeof callback === 'function') callback({ error: 'Session expired' });
+      return;
+    }
+    socket.authUserId = user.id;
     if (typeof callback === 'function') callback({ user });
   });
 
-  socket.on('user:sign-out', () => {
+  socket.on('user:sign-out', ({ sessionToken }) => {
+    const user = getUserBySessionToken(String(sessionToken || ''));
+    if (user) setSessionToken(user.id, null);
     socket.authUserId = null;
   });
 
